@@ -1,0 +1,5 @@
+# Obrigatório
+pypdf>=3.9
+
+# Opcional: só é preciso se você usar a opção --docx
+python-docx>=0.8.11

@@ -1,0 +1,23 @@
+# Saídas do próprio higienizador (não versionar PDFs/textos de clientes)
+*_limpo.txt
+*_limpo.docx
+*.pdf
+*.PDF
+
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+build/
+dist/
+.venv/
+venv/
+env/
+
+# Sistema
+.DS_Store
+Thumbs.db
+
+# Editores
+.vscode/
+.idea/

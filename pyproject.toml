@@ -1,0 +1,27 @@
+[build-system]
+requires = ["setuptools>=61.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "higienizador-autos"
+version = "1.0.0"
+description = "Limpa o ruído de PDFs de autos processuais brasileiros (offline, sem IA), gerando TXT ou DOCX."
+readme = "README.md"
+requires-python = ">=3.7"
+license = { text = "MIT" }
+authors = [{ name = "Whesley Nunes do Nascimento" }]
+keywords = ["pdf", "juridico", "pje", "esaj", "processo", "advocacia", "brasil"]
+dependencies = ["pypdf>=3.9"]
+
+[project.optional-dependencies]
+docx = ["python-docx>=0.8.11"]
+
+[project.urls]
+Homepage = "https://github.com/whesleynunes/higienizador-autos"
+Issues = "https://github.com/whesleynunes/higienizador-autos/issues"
+
+[project.scripts]
+higienizador-autos = "higienizador_autos:main"
+
+[tool.setuptools]
+py-modules = ["higienizador_autos"]
