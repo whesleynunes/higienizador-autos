@@ -46,7 +46,7 @@ import os
 import re
 import sys
 
-__version__ = "1.1.0"
+__version__ = "1.1.1"
 
 # ---------------------------------------------------------------------------
 # Regras de ruído. Cada regra é (nome, regex_compilado, aplica_por_padrão).
@@ -61,13 +61,17 @@ _REGRAS = [
     # Numeração de folhas dos autos ("Fls.: 271")
     ("folhas",
      re.compile(r"^\s*Fls\.?\s*:?\s*\d+\s*$", re.IGNORECASE), True),
-    # Números de processo/documento em rodapé automatizado
+    # Número de documento/processo do rodapé automatizado — só quando o valor é
+    # um número longo e "cru" (o hash de certificação). Assim uma linha
+    # "Número do processo: 0801234-56.2024..." escrita no CORPO da peça, com o
+    # número CNJ formatado (traços e pontos), é preservada.
     ("numero_documento",
-     re.compile(r"^\s*N[úu]mero do (documento|processo)\s*:", re.IGNORECASE), True),
+     re.compile(r"^\s*N[úu]mero do (documento|processo)\s*:\s*\d{12,}\s*$", re.IGNORECASE), True),
     # Rodapé "Num. 125689553 - Pág. 2" (PJe TJMA/TSE): o ID (o número após
     # "Num.") é preservado à parte; a linha em si, com a paginação, é descartada.
+    # Aceita "Pág.", "Pag." e "Página" (por extenso), mas não "Pagamento" etc.
     ("num_pagina",
-     re.compile(r"^\s*Num\.?\s*\d+\s*-\s*P[áa]g\.", re.IGNORECASE), True),
+     re.compile(r"^\s*Num\.?\s*\d+\s*-\s*P[áa]g(?:\.|ina)", re.IGNORECASE), True),
     # Rodapé "Este documento foi gerado pelo usuário ... em <data>"
     ("documento_gerado",
      re.compile(r"^\s*Este documento foi gerado pelo usu[áa]rio", re.IGNORECASE), True),
@@ -107,7 +111,9 @@ _REGRAS = [
 # O ID é preservado (só o rodapé ao redor é descartado) e mantido uma única vez
 # — o mesmo documento repete o ID em cada página.
 _ID_RODAPE = re.compile(r"-\s*([0-9a-f]{6,8})\s*$", re.IGNORECASE)
-_ID_NUM = re.compile(r"^\s*Num\.?\s*(\d+)", re.IGNORECASE)
+# Só preserva "Num." com 4+ dígitos (o id de documento do PJe é longo); evita
+# transformar uma paginação curta ("Num. 5 - Pág. 1") num ID espúrio.
+_ID_NUM = re.compile(r"^\s*Num\.?\s*(\d{4,})", re.IGNORECASE)
 
 
 def extrai_id(nome_regra, linha):
@@ -130,9 +136,16 @@ def extrai_por_pagina(pdf_path, intervalo=None):
         sys.exit("Falta a biblioteca pypdf. Instale com: pip install pypdf")
     try:
         reader = pypdf.PdfReader(pdf_path)
-    except Exception as e:  # PDF corrompido, protegido, etc.
+        if reader.is_encrypted:
+            # Muitos PDFs de tribunal são cifrados só com senha de dono
+            # (leitura livre); a senha vazia costuma destravar.
+            try:
+                reader.decrypt("")
+            except Exception:
+                pass
+        n = len(reader.pages)
+    except Exception as e:  # PDF corrompido, protegido por senha real, etc.
         sys.exit(f"Não foi possível abrir o PDF ({pdf_path}): {e}")
-    n = len(reader.pages)
     ini, fim = 1, n
     if intervalo:
         m = re.match(r"^\s*(\d+)\s*-\s*(\d+)\s*$", intervalo)
