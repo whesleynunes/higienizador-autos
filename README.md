@@ -11,7 +11,7 @@ Roda **100% offline** (Python + [pypdf](https://pypi.org/project/pypdf/)). Não 
 - Carimbos de "Documento assinado eletronicamente por..."
 - Marcadores de folha dos autos ("Fls.: 271")
 - URLs de validação/autenticidade (ex.: links do `pjekz`)
-- Linhas de "Número do documento" e "Número do processo" de rodapé automatizado
+- Linhas de "Número do documento/processo" do rodapé automatizado (só quando o valor é o número longo de certificação; um número CNJ formatado escrito no corpo da peça é preservado)
 - Hashes de certificação e IDs numéricos longos de validação
 - Referências a ICP-Brasil, certificado digital e carimbo do tempo
 - Chamadas de "Aponte a câmera para o QR Code..."
@@ -124,6 +124,20 @@ O reconhecimento a seguir é uma cortesia, não uma dependência. A ideia de hig
 ## Contribuindo
 
 Sugestões de novos padrões de ruído (de outros sistemas ou tribunais) são bem-vindas. Abra uma *issue* com um trecho de exemplo (sem dados sigilosos) ou envie um *pull request*.
+
+## Histórico de versões
+
+**v1.1.1**
+- Reconhece "Página" por extenso (além de "Pág." e "Pag.") no rodapé `Num. ... - Pág.`, sem confundir com "Pagamento".
+- Preserva o ID `Num.` só quando tem 4+ dígitos (evita `[ID ...]` espúrio a partir da paginação).
+- Abre PDF cifrado só com senha de dono (leitura livre) e trata PDF protegido/corrompido com mensagem limpa, sem *traceback*.
+- A remoção de "Número do documento/processo:" passa a valer só para o número longo de certificação; um número CNJ formatado escrito no corpo da peça é preservado.
+
+**v1.1.0**
+- Passa a preservar o **ID do documento** citado nas petições (marcador `[ID ...]`), nos dois formatos do PJe. Nova opção `--sem-id`.
+
+**v1.0.0**
+- Versão inicial.
 
 ## Licença
 
