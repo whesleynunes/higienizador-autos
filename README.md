@@ -16,9 +16,19 @@ Roda **100% offline** (Python + [pypdf](https://pypi.org/project/pypdf/)). Não 
 - Referências a ICP-Brasil, certificado digital e carimbo do tempo
 - Chamadas de "Aponte a câmera para o QR Code..."
 - Rodapés de escritório do tipo "1 www.dominio.com.br"
+- Rodapés de paginação "Num. 125689553 - Pág. 2" e "Este documento foi gerado pelo usuário..."
 - No modo `--agressivo`, também os cabeçalhos institucionais repetidos (PODER JUDICIÁRIO / JUSTIÇA... / TRIBUNAL...)
 
 Além disso, junta palavras quebradas por hífen no fim da linha e normaliza as linhas em branco.
+
+## O que ele preserva: o ID do documento
+
+O **ID do documento** é o identificador citado nas petições futuras ("conforme documento de ID nº ..."). Como ele fica embutido no rodapé, o higienizador o resgata antes de descartar o resto e o mantém no texto como um marcador `[ID ...]`, **uma única vez por documento** (o mesmo ID se repete em cada página). Reconhece os dois formatos do PJe:
+
+- código curto no fim da linha de assinatura: `... assinado eletronicamente por FULANO ... às 07:53:13 - 80243ab` → `[ID 80243ab]`
+- linha `Num. 125689553 - Pág. 2` (TJMA/TSE) → `[ID 125689553]` (é o **`Num.`**, não o "Número do documento", que é o número de certificação e continua sendo removido)
+
+Use `--sem-id` para desativar e voltar a remover também o ID.
 
 ## O que ele NÃO faz
 
@@ -58,6 +68,9 @@ python3 higienizador_autos.py autos.pdf --paginas 271-349
 # limpeza mais forte (tira também cabeçalhos institucionais)
 python3 higienizador_autos.py autos.pdf --agressivo
 
+# não preservar o ID do documento (remove o rodapé inteiro, como antes)
+python3 higienizador_autos.py autos.pdf --sem-id
+
 # mostra o relatório do que foi removido
 python3 higienizador_autos.py autos.pdf --relatorio
 
@@ -75,6 +88,7 @@ python3 higienizador_autos.py minha_pasta/
 | `--paginas A-B` | Processa só o intervalo (ex.: `271-349`) ou uma página (`12`). |
 | `--agressivo` | Remove também cabeçalhos institucionais repetidos. |
 | `--sem-dehifen` | Não junta palavras quebradas por hífen. |
+| `--sem-id` | Não preserva o ID do documento (por padrão o ID do rodapé é mantido como `[ID ...]`). |
 | `--relatorio` | Mostra a contagem do ruído removido, por categoria. |
 | `--versao` | Mostra a versão. |
 

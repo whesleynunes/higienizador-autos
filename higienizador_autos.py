@@ -13,6 +13,11 @@ validação, "Número do documento/processo", hashes de certificação, chamadas
 QR Code e rodapés de escritório. Este utilitário remove esse ruído de forma
 configurável, sem tocar no conteúdo jurídico.
 
+O ID do documento (o identificador citado nas petições, seja o código curto no
+fim da linha de assinatura — "... - 80243ab" — seja o "Num. 125689553" do
+rodapé do PJe) é preservado e mantido uma única vez por documento, como um
+marcador "[ID ...]". Use --sem-id para desativar.
+
 Roda 100% offline (Python + pypdf). Não usa IA, LLM nem qualquer API externa,
 o que preserva o sigilo dos documentos: nada sai da sua máquina.
 
@@ -29,6 +34,7 @@ Uso
     python3 higienizador_autos.py autos.pdf --docx
     python3 higienizador_autos.py autos.pdf --paginas 271-349
     python3 higienizador_autos.py autos.pdf --agressivo
+    python3 higienizador_autos.py autos.pdf --sem-id     # não preservar o ID do documento
     python3 higienizador_autos.py autos.pdf --relatorio
     python3 higienizador_autos.py uma_pasta/            # processa todos os PDFs da pasta
 
@@ -40,7 +46,7 @@ import os
 import re
 import sys
 
-__version__ = "1.0.0"
+__version__ = "1.1.0"
 
 # ---------------------------------------------------------------------------
 # Regras de ruído. Cada regra é (nome, regex_compilado, aplica_por_padrão).
@@ -58,6 +64,13 @@ _REGRAS = [
     # Números de processo/documento em rodapé automatizado
     ("numero_documento",
      re.compile(r"^\s*N[úu]mero do (documento|processo)\s*:", re.IGNORECASE), True),
+    # Rodapé "Num. 125689553 - Pág. 2" (PJe TJMA/TSE): o ID (o número após
+    # "Num.") é preservado à parte; a linha em si, com a paginação, é descartada.
+    ("num_pagina",
+     re.compile(r"^\s*Num\.?\s*\d+\s*-\s*P[áa]g\.", re.IGNORECASE), True),
+    # Rodapé "Este documento foi gerado pelo usuário ... em <data>"
+    ("documento_gerado",
+     re.compile(r"^\s*Este documento foi gerado pelo usu[áa]rio", re.IGNORECASE), True),
     # URLs de validação / verificação de autenticidade
     ("url_validacao",
      re.compile(r"https?://\S*(validacao|autenticidade|verificar|pjekz|consultadocumento|comprovante)\S*", re.IGNORECASE), True),
@@ -85,6 +98,28 @@ _REGRAS = [
     ("tribunal",
      re.compile(r"^\s*(SUPERIOR )?TRIBUNAL (REGIONAL|DE JUSTI[ÇC]A|DE CONTAS|SUPERIOR|FEDERAL).*$", re.IGNORECASE), False),
 ]
+
+# ID do documento no rodapé do PJe, citado nas petições futuras. Vem em dois
+# formatos, conforme o tribunal:
+#   1) fim da linha de assinatura / código curto: "... às 07:53:13 - 80243ab"
+#   2) linha "Num. 125689553 - Pág. 2" (TJMA/TSE) — aqui o ID é o "Num.", NÃO o
+#      "Número do documento:" (número de certificação), que segue sendo removido.
+# O ID é preservado (só o rodapé ao redor é descartado) e mantido uma única vez
+# — o mesmo documento repete o ID em cada página.
+_ID_RODAPE = re.compile(r"-\s*([0-9a-f]{6,8})\s*$", re.IGNORECASE)
+_ID_NUM = re.compile(r"^\s*Num\.?\s*(\d+)", re.IGNORECASE)
+
+
+def extrai_id(nome_regra, linha):
+    """Extrai o ID do documento de uma linha de rodapé, conforme a regra que a
+    marcou para descarte. Retorna o ID (str) ou None."""
+    if nome_regra in ("assinatura_eletronica", "codigo_curto"):
+        m = _ID_RODAPE.search(linha)
+    elif nome_regra == "num_pagina":
+        m = _ID_NUM.search(linha)
+    else:
+        return None
+    return m.group(1) if m else None
 
 
 def extrai_por_pagina(pdf_path, intervalo=None):
@@ -117,10 +152,12 @@ def extrai_por_pagina(pdf_path, intervalo=None):
     return paginas, n, (ini, fim)
 
 
-def higieniza(texto, *, agressivo=False, dehifen=True):
-    """Remove o ruído. Retorna (texto_limpo, contagem_por_categoria)."""
+def higieniza(texto, *, agressivo=False, dehifen=True, preservar_id=True):
+    """Remove o ruído. Retorna (texto_limpo, contagem_por_categoria, ids_preservados)."""
     regras = [(nome, rx) for (nome, rx, padrao) in _REGRAS if padrao or agressivo]
     contagem = {nome: 0 for nome, _ in regras}
+    ids_preservados = []
+    vistos = set()
     saida = []
     for linha in texto.splitlines():
         bruta = linha.rstrip()
@@ -129,6 +166,14 @@ def higieniza(texto, *, agressivo=False, dehifen=True):
             if rx.search(bruta):
                 contagem[nome] += 1
                 descartar = True
+                # Antes de jogar o rodapé fora, resgata o ID do documento
+                # (citado nas petições) e o mantém uma única vez.
+                if preservar_id:
+                    doc_id = extrai_id(nome, bruta)
+                    if doc_id and doc_id.lower() not in vistos:
+                        vistos.add(doc_id.lower())
+                        ids_preservados.append(doc_id)
+                        saida.append(f"[ID {doc_id}]")
                 break
         if not descartar:
             saida.append(bruta)
@@ -140,7 +185,7 @@ def higieniza(texto, *, agressivo=False, dehifen=True):
     # Normaliza espaços e colapsa linhas em branco (3+ -> 1 em branco)
     txt = re.sub(r"[ \t]+\n", "\n", txt)
     txt = re.sub(r"\n{3,}", "\n\n", txt)
-    return txt.strip() + "\n", contagem
+    return txt.strip() + "\n", contagem, ids_preservados
 
 
 def salva_docx(texto, saida_docx, fonte=None):
@@ -163,7 +208,8 @@ def processa_pdf(pdf_path, args):
     paginas, total, (ini, fim) = extrai_por_pagina(pdf_path, args.paginas)
     bruto = "\n".join(paginas)
     vazias = sum(1 for p in paginas if len(p.strip()) < 20)
-    limpo, contagem = higieniza(bruto, agressivo=args.agressivo, dehifen=args.dehifen)
+    limpo, contagem, ids = higieniza(bruto, agressivo=args.agressivo,
+                                     dehifen=args.dehifen, preservar_id=args.preservar_id)
 
     saida = args.saida or (os.path.splitext(pdf_path)[0] + "_limpo.txt")
     with open(saida, "w", encoding="utf-8") as fh:
@@ -177,9 +223,10 @@ def processa_pdf(pdf_path, args):
     if args.relatorio:
         removidas = sum(contagem.values())
         reducao = 100 * (len(bruto) - len(limpo)) // max(1, len(bruto))
+        ids_txt = f" | ids preservados: {len(ids)}" if args.preservar_id else ""
         print(f"    paginas: {total} (processadas {ini}-{fim}) | "
               f"caracteres: {len(bruto):,} -> {len(limpo):,} (-{reducao}%) | "
-              f"linhas de ruido removidas: {removidas}")
+              f"linhas de ruido removidas: {removidas}{ids_txt}")
         for nome, q in sorted(contagem.items(), key=lambda kv: -kv[1]):
             if q:
                 print(f"        {nome:.<26} {q}")
@@ -214,6 +261,8 @@ def main(argv=None):
                     help="remove também cabeçalhos institucionais repetidos (PODER JUDICIÁRIO/TRIBUNAL...)")
     ap.add_argument("--sem-dehifen", dest="dehifen", action="store_false",
                     help="não juntar palavras quebradas por hífen no fim da linha")
+    ap.add_argument("--sem-id", dest="preservar_id", action="store_false",
+                    help="não preservar o ID do documento (por padrão o ID do rodapé é mantido como [ID ...])")
     ap.add_argument("--relatorio", action="store_true", help="mostra o que foi removido, por categoria")
     ap.add_argument("--versao", action="version", version=f"higienizador-autos {__version__}")
     args = ap.parse_args(argv)
